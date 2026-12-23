@@ -22,9 +22,41 @@ To update, replace the files, set your address again, click the reload icon on t
 
 ## Use
 
-**From an asset table:** tick the assets that are all the same thing, then click **Merge** in the toolbar that appears (on v2.50.0 it's beside Bulk Actions). Choose the winner and click the button at the bottom.
+The names, IDs and addresses in these screenshots are made up.
 
-**From an asset page:** click **Merge**. The asset you have open is the winner. Add the duplicate's URL or slug (the 12 characters after `/a/` in its address, like `0a1b2c3d4e5f`).
+### From an asset table
+
+1. Tick the assets that are all the same thing, then click **Merge** in the toolbar that appears. On v2.50.0 it's beside Bulk Actions.
+
+   ![An asset table with two assets ticked, and the Merge button in the toolbar at the bottom](docs/images/table-1-select.png)
+
+2. Choose the winner, which is the asset you want to keep.
+
+   ![The Merge assets panel listing both assets, with a button beside each one to choose the winner](docs/images/table-2-winner.png)
+
+3. Check what will happen to each duplicate, then click the button at the bottom. It says exactly what it's about to do.
+
+   ![The panel with a winner chosen, the duplicate marked "Will be deleted", and a button reading "Move 1 card, delete 1 duplicate"](docs/images/table-3-confirm.png)
+
+4. When it's done, open the winner or go back to the table.
+
+   ![The finished panel, listing the card that was moved and the duplicate that was deleted](docs/images/table-4-done.png)
+
+### From an asset page
+
+1. Open the duplicate and copy its slug, which is the 12 characters after `/a/` in the address. The full address works too.
+
+   ![The browser's address bar with the slug selected and the right-click menu open to Copy](docs/images/asset-1-copy-slug.png)
+
+2. Open the asset you want to keep and click **Merge** at the top right. This asset is the winner.
+
+   ![The Merge button at the top right of an asset page](docs/images/asset-2-merge.png)
+
+3. Paste the slug and click **Add**. Then carry on from step 3 above.
+
+   ![The Merge assets panel with the open asset as the winner and the duplicate's slug pasted in](docs/images/asset-3-paste-slug.png)
+
+### Good to know
 
 Either way you can add more assets, remove one, or choose a different winner. You can merge up to 10 at a time. Duplicates are handled one after another. If something goes wrong it stops there, tells you how many finished, and lets you carry on with the rest.
 
