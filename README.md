@@ -4,6 +4,8 @@ A small Chrome and Edge extension that merges duplicate assets in Hudu. It moves
 
 It's for the case where two integrations create separate assets for the same thing, because they had no field in common to match on. For example, your RMM creates "Front Desk PC" and your EDR creates "DESKTOP-ABC123".
 
+Built on Hudu v2.50.0.
+
 **This is unofficial and not made or supported by Hudu.** It can permanently delete assets. Try it with **Archive** first, which you can undo.
 
 ## Install
@@ -43,7 +45,7 @@ Sorting a table by a column can hide assets that have nothing in that column, an
 ## Limits
 
 - Hudu's public API has no way to move cards, so this uses the same requests as Hudu's own **Move** and **Permanent delete** buttons. Hudu doesn't document those, so an update can change them. If that happens the tool should stop with a message and keep the duplicate it was working on.
-- It was built and used on one Hudu instance, in English, in December 2026. On other versions or languages it may not recognize some sections. When it can't check a section, it says so and keeps the duplicate by default.
+- It was built and used on one Hudu instance, running v2.50.0 in English, in December 2026. On other versions or languages it may not recognize some sections. When it can't check a section, it says so and keeps the duplicate by default.
 
 ## Testing without touching Hudu
 
