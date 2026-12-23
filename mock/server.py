@@ -46,22 +46,52 @@ def page(slug):
     <aside class="cpanel__aside"><div data-relater-id-value="{a["id"]}" data-relater-type-value="Asset" data-relater-company-id-value="{a["co"]}" data-relater-company-name-value="{cn}">{side("Related Items", 0)}</div>
       {side("Passwords", a["pw"])}{side("Labels", a["labels"])}{side("Runs", 0)}{side("Photos", 0)}{side("Files", 0)}{side("Comments", 0)}<h2>Activity</h2></aside>
     <script src="/hudu-merge.js"></script></body></html>'''
-def table(rtype='Asset'):
+ENTITY = {'Asset': 'asset', 'AssetPassword': 'asset_password'}
+def table(rtype='Asset', v='new', only=''):
+    pick = only.split(',') if only else list(DB)
     rows = ''.join(f'''<tr><th class="table__asset__name"><a data-turbo-frame="sidepanel" style="display:none" href="/a/{s}/preview?company=1">Preview</a>
-      <div class="table-scroll__check"><input type="checkbox" name="ids[]" id="ids_{a["id"]}" value="{a["id"]}" data-checkbox-select-all-target="checkbox"></div>
-      <a data-turbo-frame="_top" href="/{'a' if rtype == 'Asset' else 'passwords'}/{s}"> {e(a["name"])} </a></th></tr>''' for s, a in DB.items() if a['co'] == '1' or rtype != 'Asset')
-    return f'''<turbo-frame id="results"><div id="datatable" data-controller="checkbox-select-all"><div class="table-scroll__actions"><aside>
-      <div class="table-scroll__bulk" data-checkbox-select-all-target="actions" style="display:none"><span data-checkbox-select-all-target="count"></span>
+      <div class="table-scroll__check"><input type="checkbox" name="ids[]" value="{a["id"]}"></div>
+      <a data-turbo-frame="_top" href="/{'a' if rtype == 'Asset' else 'passwords'}/{s}"> {e(a["name"])} </a></th></tr>''' for s, a in DB.items() if s in pick and (a['co'] == '1' or rtype != 'Asset'))
+    grid = f'<div class="table-scroll"><table><thead><tr><th><input type="checkbox"> Name</th></tr></thead><tbody>{rows}</tbody></table></div>'
+    if v == 'old':  # Hudu 2.50.0
+        return f'''<turbo-frame id="results"><div id="datatable" data-controller="checkbox-select-all"><div class="table-scroll__actions"><aside>
+      <div class="table-scroll__bulk" data-checkbox-select-all-target="actions" style="display:none"><span class="count"></span>
       <div class="dropdown"><a class="button button--secondary">Bulk Actions</a><div class="dropdown__content hidden" hidden>
       <a href="/bulk_operations/change_labels/new?company_id=1&amp;record_type={rtype}">Change labels</a>
-      <form action="/bulk_operations/delete_records?record_type={rtype}" method="post"><input type="hidden" name="ids"></form></div></div></div></aside></div>
-      <div class="table-scroll"><table><thead><tr><th><input type="checkbox" data-checkbox-select-all-target="checkboxAll"> Name</th></tr></thead><tbody>{rows}</tbody></table></div></div></turbo-frame>'''
-def table_page(rtype):
-    return f'''<!doctype html><html><head><title>Table</title><meta name="csrf-token" content="{TOKEN}"></head><body style="background:rgb(245,245,245);font-family:Segoe UI">{table(rtype)}
-    <script>document.addEventListener('change', (ev) => {{ const t = document.querySelector('#datatable'); const all = [...t.querySelectorAll('tbody input')];
-      if (ev.target.dataset.checkboxSelectAllTarget === 'checkboxAll') all.forEach((c) => {{ c.checked = ev.target.checked; }});
-      const n = all.filter((c) => c.checked).length; t.querySelector('.table-scroll__bulk').style.display = n ? '' : 'none'; t.querySelector('[data-checkbox-select-all-target=count]').textContent = n + ' selected '; }});</script>
-    <script src="/hudu-merge.js"></script></body></html>'''
+      <form action="/bulk_operations/delete_records?record_type={rtype}" method="post"><input type="hidden" name="ids"></form></div></div></div></aside></div>{grid}</div></turbo-frame>'''
+    # Hudu 2.50.3
+    return f'''<turbo-frame id="results"><div class="bulk-selector-container" data-controller="bulk-selector floating-action-menu" data-bulk-selector-entity-value="{ENTITY[rtype]}" data-bulk-selector-selected-ids-value="[]">
+      <div id="datatable">{grid}</div><div data-floating-action-menu-target="menu" class="floating-menu floating-menu--hidden"><div class="floating-menu__content"><span class="floating-menu__counter"></span>
+      <div class="floating-menu__actions"></div><button class="floating-menu__close">x</button></div></div></div></turbo-frame>'''
+# Stands in for Hudu's own page script: connect() is what runs when a table appears.
+TABLE_JS = '''
+const KEY = 'bulk_selection_asset_' + location.pathname, $ = (s) => document.querySelector(s), boxes = () => [...document.querySelectorAll('tbody input')];
+function show(ids) {
+  const c = $('.bulk-selector-container');
+  if (!c) { $('.table-scroll__bulk').style.display = ids.length ? '' : 'none'; $('.count').textContent = ids.length + ' selected '; return; }
+  c.dataset.bulkSelectorSelectedIdsValue = JSON.stringify(ids);
+  ids.length ? sessionStorage.setItem(KEY, JSON.stringify(ids)) : sessionStorage.removeItem(KEY);
+  boxes().forEach((b) => { b.checked = ids.includes(b.value); });
+  $('.floating-menu').className = 'floating-menu floating-menu--' + (ids.length ? 'visible' : 'hidden');
+  $('.floating-menu__counter').textContent = ids.length ? ids.length + ' selected' : '';
+}
+function connect() {
+  if (!$('.bulk-selector-container')) return;
+  $('.floating-menu__actions').innerHTML = '<button class="floating-menu__action">Archive</button>';
+  $('.floating-menu__close').onclick = () => show([]);
+  show(JSON.parse(sessionStorage.getItem(KEY) || '[]'));
+}
+document.addEventListener('change', (ev) => {
+  if (ev.target.closest('thead')) boxes().forEach((b) => { b.checked = ev.target.checked; });
+  const here = boxes().map((b) => b.value), c = $('.bulk-selector-container');
+  const kept = c ? JSON.parse(c.dataset.bulkSelectorSelectedIdsValue).filter((id) => !here.includes(id)) : [];
+  show([...kept, ...boxes().filter((b) => b.checked).map((b) => b.value)]);
+});'''
+def table_page(rtype, v, only):
+    return f'''<!doctype html><html><head><title>Table</title><meta name="csrf-token" content="{TOKEN}">
+    <style>.floating-menu{{position:fixed;bottom:20px;left:30%;background:#fff;padding:12px}}.floating-menu--hidden{{display:none}}.floating-menu__content{{display:flex;gap:12px}}</style></head>
+    <body style="background:rgb(245,245,245);font-family:Segoe UI">{table(rtype, v, only)}
+    <script>{TABLE_JS}</script><script src="/hudu-merge.js"></script><script>connect()</script></body></html>'''
 def find_card(cid):
     for s, a in DB.items():
         for c in a['cards']:
@@ -86,8 +116,9 @@ class H(BaseHTTPRequestHandler):
         if p == '/relations/get_relations':
             r = DB[by_id(q['id'])]['rel']; return self.js({'relations': {'0': {'name': 'x', 'items': [{'name': n, 'slug': s} for n, s in r]}} if r else {}, 'total_size': len(r)})
         if p == '/uploads': return self.js([{'id': i} for i in range(DB[q['id']]['files'])])
-        if p == '/table': return self.out(200, table_page(q.get('type', 'Asset')))
-        if p == '/table_frame': return self.out(200, table())
+        opts = (q.get('type', 'Asset'), q.get('v', 'new'), q.get('only', ''))
+        if p == '/table': return self.out(200, table_page(*opts))
+        if p == '/table_frame': return self.out(200, table(*opts))
         m = re.fullmatch(r'/a/([0-9a-f]{12})', p)
         if m: return self.out(200, page(m[1])) if m[1] in DB else self.out(404, '<title>404</title>')
         m = re.fullmatch(r'/cards/(\d+)/move', p)

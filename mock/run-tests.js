@@ -18,7 +18,7 @@ const finishAs = (v) => click(`[data-key="finish-${v}"]`);
 const ready = () => until(() => root() && mainBtn(), 'panel ready');
 
 async function visit(path, reset = true) {
-  if (reset) await fetch('/reset');
+  if (reset) { await fetch('/reset'); sessionStorage.clear(); }
   frame?.remove();
   frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff;z-index:9';
@@ -37,10 +37,11 @@ async function fromAsset(value, reset = true) {
   await add(value);
 }
 const tick = (slugs) => slugs.forEach((s) => [...doc().querySelectorAll('tbody tr')].find((r) => r.querySelector(`a[href="/a/${s}"]`)).querySelector('input').click());
+let v = 'new'; // which Hudu table to test: new is 2.50.3, old is 2.50.0
 async function fromTable(slugs, winner = W) {
-  await visit('/table');
+  await visit('/table?v=' + v);
   tick(slugs);
-  doc().querySelector('.table-scroll__bulk .hudu-merge-open').click();
+  doc().querySelector('.hudu-merge-open').click();
   await ready();
   if (winner) await click(`[data-key="win-${winner}"]`);
 }
@@ -105,45 +106,72 @@ export async function run() {
   });
 
   // Tables
-  await test('table: no winner until one is chosen', async (ok) => {
-    await fromTable([W, D(1), D(10)], null);
-    ok(root().querySelectorAll('.asset').length === 3, 'three rows'); ok(!q('[name=winner]:checked') && mainBtn().disabled && mainBtn().innerText === 'Choose the winner', mainBtn().innerText);
+  for (v of ['new', 'old']) {
+    await test(`${v} table: no winner until one is chosen`, async (ok) => {
+      await fromTable([W, D(1), D(10)], null);
+      ok(root().querySelectorAll('.asset').length === 3, 'three rows'); ok(!q('[name=winner]:checked') && mainBtn().disabled && mainBtn().innerText === 'Choose the winner', mainBtn().innerText);
+    });
+    await test(`${v} table: merges several, one at a time, then refreshes the table`, async (ok) => {
+      await fromTable([D(1), W, D(6)]);
+      ok(mainBtn().innerText === 'Move 3 cards, delete 2 duplicates', mainBtn().innerText);
+      const r = await merge();
+      ok(r.assets[W].cards.join() === '101,102,107,108' && !r.assets[D(1)] && !r.assets[D(6)], 'all merged');
+      ok(r.log.map((l) => l[0]).join() === `/cards/102/change_asset,/a/${D(1)},/cards/107/change_asset,/cards/108/change_asset,/a/${D(6)}`, 'order ' + r.log.map((l) => l[0]));
+      const old = doc(); [...root().querySelectorAll('footer button')].find((b) => b.innerText === 'Back to the table').click();
+      await until(() => doc() !== old && doc().readyState === 'complete' && doc().querySelector('tbody'), 'table reload'); ok(!doc().querySelector(`a[href="/a/${D(1)}"]`), 'row gone');
+    });
+    await test(`${v} table: clean ones are deleted, one with extras is kept`, async (ok) => {
+      await fromTable([W, D(1), D(2)]); ok(mainBtn().innerText === 'Move 2 cards, delete 1 duplicate, keep 1 duplicate', mainBtn().innerText);
+      const r = await merge(); ok(!r.assets[D(1)] && r.assets[D(2)] && r.assets[W].cards.join() === '101,102,103', 'mixed result');
+    });
+    await test(`${v} table: ticks reset when the winner changes`, async (ok) => {
+      await fromTable([W, D(1), D(2)]); await click(`[data-key="ok-${D(2)}"]`); await click(`[data-key="win-${D(1)}"]`); await click(`[data-key="win-${W}"]`); ok(mainBtn().innerText.includes('keep 1'), mainBtn().innerText);
+    });
+    await test(`${v} table: stops at a failure, then resumes with the rest`, async (ok) => {
+      await fromTable([W, D(1), D(4), D(10)]);
+      const r = await merge(); ok(r.text.includes('1 of 3 duplicates finished'), r.text); ok(!r.assets[D(1)] && r.assets[D(4)] && r.assets[D(10)].cards.length === 1, 'later ones untouched');
+      await click('footer button'); await ready(); ok(root().querySelectorAll('.asset').length === 3 && !row(D(1)), 'finished one dropped');
+      await click(row(D(4)).querySelector('button')); const r2 = await merge(); ok(!r2.assets[D(10)] && r2.assets[D(4)], 'rest merged');
+    });
+    await test(`${v} table: one blocked asset blocks all until removed`, async (ok) => { await fromTable([W, D(1), D(5)]); ok(mainBtn().disabled, 'blocked'); await click(row(D(5)).querySelector('button')); ok(!mainBtn().disabled, 'free again'); });
+    await test(`${v} table: warns when separate devices are probably mixed`, async (ok) => { await fromTable([W, D(1), D(10)]); ok(flat(q('.box')).includes('end up with 2 Huntress cards') && q('main').firstElementChild.matches('.box'), 'must be first: ' + boxes()); });
+    await test(`${v} table: can add an asset that is not in the table`, async (ok) => { await fromTable([W, D(1)]); await add(D(6)); ok(row(D(6)) && row(W).querySelector('input').checked && !mainBtn().disabled, 'added, winner kept'); });
+    await test(`${v} table: "select all" over the limit is refused`, async (ok) => {
+      await visit('/table?v=' + v); const t = doc().querySelector('tbody'); t.append(t.lastElementChild.cloneNode(true)); t.lastElementChild.querySelector('input').value = '9999'; t.lastElementChild.querySelector('a[data-turbo-frame=_top]').setAttribute('href', '/a/cccccccccccc');
+      doc().querySelector('thead input').click(); doc().querySelector('.hudu-merge-open').click(); await ready(); ok(boxes().includes('at most 10') && !root().querySelector('.asset'), boxes());
+    });
+    await test(`${v} table: button survives a table refresh, without doubling`, async (ok) => {
+      await visit('/table?v=' + v); const html = await fetch('/table_frame?v=' + v).then((r) => r.text());
+      doc().querySelector('#results').outerHTML = html; const send = () => doc().querySelector('#results').dispatchEvent(new Event('turbo:frame-load', { bubbles: true })); send(); send();
+      ok(doc().querySelectorAll('.hudu-merge-open').length === 1, 'exactly one');
+    });
+    await test(`${v} table: no button on a passwords table`, async (ok) => { await visit('/table?type=AssetPassword&v=' + v); ok(!doc().querySelector('.hudu-merge-open'), 'must not appear'); });
+  }
+
+  // Only in the newer table, which keeps the selection when rows leave the screen or the page reloads
+  v = 'new';
+  const showOnly = async (slugs) => {
+    const html = await fetch('/table_frame?only=' + slugs).then((r) => r.text());
+    doc().querySelector('#results').outerHTML = html;
+    doc().querySelector('#results').dispatchEvent(new Event('turbo:frame-load', { bubbles: true }));
+    frame.contentWindow.connect();
+  };
+  await test('selection: Hudu rebuilding its actions does not remove the button', async (ok) => {
+    await visit('/table'); tick([W]); frame.contentWindow.connect();
+    ok(doc().querySelectorAll('.floating-menu--visible .hudu-merge-open').length === 1 && doc().querySelector('.hudu-merge-open').nextElementSibling.matches('.floating-menu__close'), 'beside Clear');
   });
-  await test('table: merges several, one at a time, then refreshes the table', async (ok) => {
-    await fromTable([D(1), W, D(6)]);
-    ok(mainBtn().innerText === 'Move 3 cards, delete 2 duplicates', mainBtn().innerText);
-    const r = await merge();
-    ok(r.assets[W].cards.join() === '101,102,107,108' && !r.assets[D(1)] && !r.assets[D(6)], 'all merged');
-    ok(r.log.map((l) => l[0]).join() === `/cards/102/change_asset,/a/${D(1)},/cards/107/change_asset,/cards/108/change_asset,/a/${D(6)}`, 'order ' + r.log.map((l) => l[0]));
-    const old = doc(); [...root().querySelectorAll('footer button')].find((b) => b.innerText === 'Back to the table').click();
-    await until(() => doc() !== old && doc().readyState === 'complete' && doc().querySelector('tbody'), 'table reload'); ok(!doc().querySelector(`a[href="/a/${D(1)}"]`), 'row gone');
+  await test('selection: assets ticked before the rows changed are included', async (ok) => {
+    await visit('/table'); tick([W, D(1)]); await showOnly([D(6)]); tick([D(6)]);
+    doc().querySelector('.hudu-merge-open').click(); await ready(); ok(root().querySelectorAll('.asset').length === 3 && row(W) && row(D(1)) && row(D(6)), 'all three listed');
   });
-  await test('table: clean ones are deleted, one with extras is kept', async (ok) => {
-    await fromTable([W, D(1), D(2)]); ok(mainBtn().innerText === 'Move 2 cards, delete 1 duplicate, keep 1 duplicate', mainBtn().innerText);
-    const r = await merge(); ok(!r.assets[D(1)] && r.assets[D(2)] && r.assets[W].cards.join() === '101,102,103', 'mixed result');
+  await test('selection: rows it has never seen stop it, and nothing is opened', async (ok) => {
+    await visit('/table'); tick([W, D(1)]); await visit('/table?only=' + D(6), false);
+    let said = ''; frame.contentWindow.alert = (m) => { said = m; }; doc().querySelector('.hudu-merge-open').click(); await wait(100);
+    ok(said.startsWith("2 selected assets can't be read") && !root(), said);
   });
-  await test('table: ticks reset when the winner changes', async (ok) => {
-    await fromTable([W, D(1), D(2)]); await click(`[data-key="ok-${D(2)}"]`); await click(`[data-key="win-${D(1)}"]`); await click(`[data-key="win-${W}"]`); ok(mainBtn().innerText.includes('keep 1'), mainBtn().innerText);
+  await test('selection: cleared after a merge, so deleted assets do not stay selected', async (ok) => {
+    await fromTable([W, D(1)]); await merge(); ok(sessionStorage.length === 0 && !doc().querySelector('.floating-menu--visible'), 'cleared');
   });
-  await test('table: stops at a failure, then resumes with the rest', async (ok) => {
-    await fromTable([W, D(1), D(4), D(10)]);
-    const r = await merge(); ok(r.text.includes('1 of 3 duplicates finished'), r.text); ok(!r.assets[D(1)] && r.assets[D(4)] && r.assets[D(10)].cards.length === 1, 'later ones untouched');
-    await click('footer button'); await ready(); ok(root().querySelectorAll('.asset').length === 3 && !row(D(1)), 'finished one dropped');
-    await click(row(D(4)).querySelector('button')); const r2 = await merge(); ok(!r2.assets[D(10)] && r2.assets[D(4)], 'rest merged');
-  });
-  await test('table: one blocked asset blocks all until removed', async (ok) => { await fromTable([W, D(1), D(5)]); ok(mainBtn().disabled, 'blocked'); await click(row(D(5)).querySelector('button')); ok(!mainBtn().disabled, 'free again'); });
-  await test('table: warns when separate devices are probably mixed', async (ok) => { await fromTable([W, D(1), D(10)]); ok(flat(q('.box')).includes('end up with 2 Huntress cards') && q('main').firstElementChild.matches('.box'), 'must be first: ' + boxes()); });
-  await test('table: can add an asset that is not in the table', async (ok) => { await fromTable([W, D(1)]); await add(D(6)); ok(row(D(6)) && row(W).querySelector('input').checked && !mainBtn().disabled, 'added, winner kept'); });
-  await test('table: "select all" over the limit is refused', async (ok) => {
-    await visit('/table'); const t = doc().querySelector('tbody'); t.append(t.lastElementChild.cloneNode(true)); t.lastElementChild.querySelector('a[data-turbo-frame=_top]').setAttribute('href', '/a/cccccccccccc');
-    doc().querySelector('thead input').click(); doc().querySelector('.hudu-merge-open').click(); await ready(); ok(boxes().includes('at most 10') && !root().querySelector('.asset'), boxes());
-  });
-  await test('table: button survives a table refresh, without doubling', async (ok) => {
-    await visit('/table'); const html = await fetch('/table_frame').then((r) => r.text());
-    doc().querySelector('#results').outerHTML = html; const send = () => doc().querySelector('#results').dispatchEvent(new Event('turbo:frame-load', { bubbles: true })); send(); send();
-    ok(doc().querySelectorAll('.hudu-merge-open').length === 1, 'exactly one');
-  });
-  await test('no button on a passwords table', async (ok) => { await visit('/table?type=AssetPassword'); ok(!doc().querySelector('.hudu-merge-open'), 'must not appear'); });
 
   await fetch('/reset'); frame.remove();
   return results;

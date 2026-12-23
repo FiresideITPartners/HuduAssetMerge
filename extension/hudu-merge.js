@@ -545,6 +545,7 @@
       } finally {
         state.busy = false;
         window.removeEventListener('beforeunload', warnLeave);
+        if (fromTable) clearTableSelection();
         const open = el('button', { type: 'button', class: fromTable ? '' : 'go', onclick: () => { state.ranFor = null; close(); location.assign(winner.url); } }, 'Open the winner');
         foot.replaceChildren(...[
           failed && el('button', { type: 'button', onclick: () => load([winner.slug, ...left]) }, 'Reload the preview'),
@@ -561,8 +562,8 @@
 
   // ---------- buttons ----------
 
-  const mergeButton = (title, onclick) => el('button', { type: 'button', title, onclick,
-    class: 'hudu-merge-open button button--secondary' }, 'Merge');
+  const mergeButton = (title, onclick, look = 'button button--secondary') => el('button', { type: 'button', title, onclick,
+    class: `hudu-merge-open ${look}` }, 'Merge');
 
   function addAssetPageButton() {
     const m = location.pathname.match(ASSET_PATH);
@@ -576,32 +577,61 @@
     }
   }
 
-  // Hudu uses the same table for passwords, websites and so on, so check what the bulk actions act on.
-  function isAssetTable(bulk) {
-    return [...bulk.querySelectorAll('[href*="record_type="], [action*="record_type="]')].some((e) =>
-      new URL(e.getAttribute('href') || e.getAttribute('action'), location.origin).searchParams.get('record_type') === 'Asset');
-  }
-
-  function selectedSlugs(table) {
-    return [...table.querySelectorAll('tbody input[type="checkbox"][name="ids[]"]:checked')].map((box) => {
-      const row = box.closest('tr');
-      const link = [...row.querySelectorAll('a[href]')].find((a) => ASSET_PATH.test(new URL(a.getAttribute('href'), location.origin).pathname));
-      return link && new URL(link.getAttribute('href'), location.origin).pathname.match(ASSET_PATH)[1];
-    });
-  }
-
+  // Hudu 2.50.3 has a floating toolbar, 2.50.0 a bar above the table. Hudu uses the same ones for
+  // passwords, websites and so on, so both check that the table lists assets.
   function addTableButtons() {
+    for (const table of document.querySelectorAll('[data-bulk-selector-entity-value="asset"]')) {
+      // Hudu rebuilds the list of actions when the page starts, so go beside that list and not in it.
+      const clear = table.querySelector('.floating-menu__close');
+      if (!clear) continue;
+      const button = tableButton(table, 'floating-menu__action');
+      button.style.cssText = 'width:auto;height:auto;padding:8px 12px;font-weight:600';
+      clear.before(button);
+    }
     for (const bulk of document.querySelectorAll('.table-scroll__bulk')) {
       const table = bulk.closest('[data-controller~="checkbox-select-all"]');
-      if (!table || !isAssetTable(bulk)) continue;
-      const button = mergeButton('Merge the selected assets', () => {
-        const slugs = selectedSlugs(table);
-        if (slugs.includes(undefined)) { alert('Hudu Merge could not read the slug of a selected row. Nothing was done.'); return; }
-        openPanel(slugs, { fromTable: true });
-      });
+      const forAssets = [...bulk.querySelectorAll('[href*="record_type="], [action*="record_type="]')].some((e) =>
+        new URL(e.getAttribute('href') || e.getAttribute('action'), location.origin).searchParams.get('record_type') === 'Asset');
+      if (!table || !forAssets) continue;
+      const button = tableButton(table);
       button.style.marginLeft = '8px';
       bulk.append(button);
     }
+  }
+
+  function tableButton(table, look) {
+    rememberRows(table);
+    return mergeButton('Merge the selected assets', () => {
+      rememberRows(table);
+      const slugs = selectedIds(table).map((id) => slugById.get(id));
+      const unknown = slugs.filter((s) => !s).length;
+      if (unknown) {
+        alert(`${plural(unknown, 'selected asset')} can't be read, because the row is not on this page. Nothing was done. Clear the selection, then tick the assets again.`);
+        return;
+      }
+      openPanel(slugs, { fromTable: true });
+    }, look);
+  }
+
+  // Hudu 2.50.3 keeps assets selected when their rows are no longer on screen, so remember every row seen.
+  const slugById = new Map();
+  const BOXES = 'tbody input[type="checkbox"][name="ids[]"]';
+  function rememberRows(table) {
+    for (const box of table.querySelectorAll(BOXES)) {
+      const slug = [...box.closest('tr').querySelectorAll('a[href]')]
+        .map((a) => new URL(a.getAttribute('href'), location.origin).pathname.match(ASSET_PATH)).find(Boolean)?.[1];
+      if (slug) slugById.set(box.value, slug);
+    }
+  }
+
+  function selectedIds(table) {
+    const stored = JSON.parse(table.dataset.bulkSelectorSelectedIdsValue || '[]').map(String);
+    return [...new Set([...stored, ...[...table.querySelectorAll(`${BOXES}:checked`)].map((box) => box.value)])];
+  }
+
+  // Hudu 2.50.3 also remembers the selection after a reload, which would leave deleted assets selected.
+  function clearTableSelection() {
+    document.querySelectorAll('[data-bulk-selector-entity-value="asset"] .floating-menu__close').forEach((b) => b.click());
   }
 
   function addButtons() {
